@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>RAG Chatbot — Google Docs</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    #docs { margin-top: 10px; }
+    #chat { margin-top: 20px; border-top: 1px solid #ddd; padding-top: 10px; }
+    .msg { margin: 6px 0; padding:8px; border-radius:6px; }
+    .user { background:#e6f7ff; text-align:right; }
+    .bot { background:#f0f0f0; text-align:left; }
+  </style>
+</head>
+<body>
+  <h2>RAG Chatbot — Google Docs Integration (Demo)</h2>
+  <div>
+    {% if not logged_in %}
+      <a href="/login"><button>Sign in with Google</button></a>
+    {% else %}
+      <a href="/logout"><button>Logout</button></a>
+    {% endif %}
+  </div>
+
+  <div id="docs" style="display: {% if logged_in %}block{% else %}none{% endif %};">
+    <h3>Your Google Docs</h3>
+    <div id="docs-list">Loading...</div>
+    <button id="add-selected">Add selected docs to KB</button>
+    <div id="add-status"></div>
+  </div>
+
+  <div id="chat">
+    <h3>Chat</h3>
+    <div id="chatbox" style="min-height:150px; border:1px solid #ddd; padding:10px;"></div>
+    <div style="margin-top:10px;">
+      <input id="question" style="width:70%" placeholder="Ask a question (will use selected docs)"/>
+      <button id="send">Send</button>
+    </div>
+    <div id="meta" style="margin-top:8px; color:#666"></div>
+  </div>
+
+<script>
+async function fetchDocs(){
+  const res = await fetch("/list_docs");
+  if(res.status==401){
+    document.getElementById("docs-list").innerText = "Please login.";
+    return;
+  }
+  const j = await res.json();
+  const area = document.getElementById("docs-list");
+  area.innerHTML = "";
+  if(j.files.length===0){ area.innerText = "No Google Docs found."; return; }
+  j.files.forEach(f=>{
+    const div = document.createElement("div");
+    div.innerHTML = <label><input type="checkbox" value="${f.id}" /> ${f.name}</label>;
+    area.appendChild(div);
+  });
+}
+
+document.getElementById("add-selected")?.addEventListener("click", async ()=>{
+  const checks = Array.from(document.querySelectorAll("#docs-list input[type=checkbox]:checked")).map(i=>i.value);
+  if(checks.length===0){ alert("Select at least one doc"); return; }
+  document.getElementById("add-status").innerText = "Adding...";
+  const res = await fetch("/add_docs", {
+    method:"POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({doc_ids: checks})
+  });
+  const j = await res.json();
+  document.getElementById("add-status").innerText = JSON.stringify(j);
+});
+
+document.getElementById("send").addEventListener("click", async ()=>{
+  const q = document.getElementById("question").value.trim();
+  if(!q) return;
+  addMessage(q, "user");
+  document.getElementById("question").value = "";
+  document.getElementById("meta").innerText = "Thinking...";
+  const res = await fetch("/query", {
+    method:"POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({question: q})
+  });
+  const j = await res.json();
+  addMessage(j.answer, "bot");
+  document.getElementById("meta").innerText = Used user docs: ${j.found_in_docs}. Retrieved chunks: ${j.retrieved.length};
+});
+
+function addMessage(text, who){
+  const box = document.getElementById("chatbox");
+  const d = document.createElement("div");
+  d.className = "msg " + (who==="user" ? "user" : "bot");
+  d.innerText = text;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+window.onload = function(){
+  // try to fetch docs (if not logged in will show message)
+  fetchDocs().catch(e=>console.log(e));
+};
+</script>
+</body>
+</html>
